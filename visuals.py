@@ -515,3 +515,29 @@ def draw_hand_wireframe(
     # Label hand near wrist
     tag = f"{hand_label}#{hand_idx + 1} [P] ({hand_score:.2f})" if is_predicted else f"{hand_label}#{hand_idx + 1} ({hand_score:.2f})"
     text_renderer.add(tag, (wx - 20, wy + 12), hand_color, size=14)
+
+
+def fit_frame_to_window(
+    frame: np.ndarray,
+    win_title: str,
+    win_size: tuple[int, int] | None = None,
+) -> np.ndarray:
+    """Scale and center-crop frame to fill the entire window without stretching or borders."""
+    if win_size is not None:
+        win_w, win_h = win_size
+    else:
+        try:
+            _wx, _wy, win_w, win_h = cv2.getWindowImageRect(win_title)
+        except cv2.error:
+            return frame
+    fh, fw = frame.shape[:2]
+    if win_w <= 0 or win_h <= 0 or (win_w == fw and win_h == fh):
+        return frame
+    scale = max(win_w / float(fw), win_h / float(fh))
+    new_w = max(win_w, int(round(fw * scale)))
+    new_h = max(win_h, int(round(fh * scale)))
+    interp = cv2.INTER_LINEAR if scale >= 1.0 else cv2.INTER_AREA
+    resized = cv2.resize(frame, (new_w, new_h), interpolation=interp)
+    ox = (new_w - win_w) // 2
+    oy = (new_h - win_h) // 2
+    return resized[oy : oy + win_h, ox : ox + win_w]

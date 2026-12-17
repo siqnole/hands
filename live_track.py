@@ -7,17 +7,18 @@ to highlight all 21 hand landmarks, draw the bones, and show live FPS,
 handedness, and colorblind-friendly confidence variations.
 
 Controls (while window is focused):
-  q / Esc : Quit
   b       : Toggle bones
+  c       : Cycle colorblind-friendly modes (cb-hands -> cb-cividis -> cb-fingers -> cb-tiers -> cb-tiers-cw)
+  d       : Toggle DVD bounce & hand grab/fling window movement
+  h       : Toggle HUD / keybinds overlay
+  l       : Cycle joint label modes (off -> short -> knuckle -> num -> full)
+  m       : Toggle horizontal mirror flip
+  p       : Toggle kinematic motion prediction when a hand is occluded/out of view
+  q / Esc : Quit
+  r       : Toggle recording hand movement dataset to recordings/
   w       : Toggle finger wiremesh
   z       : Toggle auto-follow & zoom on hands
-  d       : Toggle DVD bounce & hand grab/fling window mode (dwm floating)
   - / +   : Decrease / increase window fling friction (0.0 = pure DVD bounce)
-  l       : Cycle joint label modes (off -> short -> knuckle -> num -> full)
-  c       : Cycle colorblind-friendly modes (cb-hands -> cb-cividis -> cb-fingers -> cb-tiers -> cb-tiers-cw)
-  p       : Toggle kinematic motion prediction when a hand is occluded/out of view
-  r       : Toggle recording hand movement dataset to recordings/
-  m       : Toggle horizontal mirror flip
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ import numpy as np
 
 from dvd import WindowFlingPhysics, X11WindowController, draw_grab_indicators
 from hand_tracker import LABEL_MODES, HandMotionTracker
-from visuals import COLOR_MODES, CustomFontRenderer, draw_hand_wireframe, find_custom_font
+from visuals import COLOR_MODES, CustomFontRenderer, draw_hand_wireframe, find_custom_font, fit_frame_to_window
 from zoom import CameraFollower
 
 WIN_TITLE = "hands - live hand tracker"
@@ -109,10 +110,10 @@ def main() -> None:
     follow_zoom = False
     cam_follower = CameraFollower()
     dvd_mode = False
-    dvd_needs_float = False
+    needs_initial_float = True
     dvd_physics = WindowFlingPhysics()
     win_ctrl = X11WindowController(WIN_TITLE)
-    cv2.namedWindow(WIN_TITLE, cv2.WINDOW_NORMAL)
+    cv2.namedWindow(WIN_TITLE, cv2.WINDOW_NORMAL | cv2.WINDOW_GUI_NORMAL)
     init_label_mode = args.label_mode or ("short" if args.labels else "off")
     label_mode_idx = LABEL_MODES.index(init_label_mode)
     predict_enabled = True
@@ -120,6 +121,7 @@ def main() -> None:
     record_file: Any = None
     color_mode_idx = 0
     mirror = args.mirror
+    show_hud = True
     prev_t = time.perf_counter()
     fps = 0.0
     trackers: dict[int, HandMotionTracker] = {}
@@ -297,10 +299,6 @@ def main() -> None:
             # Move/bounce/grab/fling the window across the desktop when DVD mode is on
             active_grabs: dict[int, str] = {}
             if dvd_mode:
-                if dvd_needs_float:
-                    sx, sy = win_ctrl.enter_floating(w, h)
-                    dvd_physics.reset_motion(float(sx), float(sy))
-                    dvd_needs_float = False
                 obs_for_fling = [
                     (tid, pts_arr) for tid, _lbl, _sc, _lms, pts_arr, _z in observed_records
                 ]
@@ -318,26 +316,53 @@ def main() -> None:
                 win_ctrl.move(wx, wy)
 
             draw_grab_indicators(frame, active_grabs, observed_pts_by_tid, text_renderer)
-
-            hud = (
-                f"FPS:{fps:.1f} | [b]ones:{int(show_bones)} [w]mesh:{int(show_mesh)} [z]oom:{int(follow_zoom)} "
-                f"[d]vd:{int(dvd_mode)} [l]bl:{lbl_mode} [c]olor:{mode} [p]red:{int(predict_enabled)} [r]ec:{int(recording)} [m]irror:{int(mirror)} [q]uit"
-            )
-            text_renderer.add(hud, (12, 10), (255, 255, 255), size=14)
-            if dvd_mode:
-                speed = int(round(math.hypot(dvd_physics.vx, dvd_physics.vy)))
-                if len(active_grabs) > 1:
-                    state_txt = f"GRAB:{len(active_grabs)}x PINCH"
-                elif active_grabs:
-                    state_txt = f"GRAB:{next(iter(active_grabs.values())).upper()}"
-                else:
-                    state_txt = f"DVD {speed}px/s"
-                dvd_hud = f"{state_txt} | [-/+] fric:{dvd_physics.friction:.1f} (pinch to grab, release to fling)"
-                text_renderer.add(dvd_hud, (12, 30), (0, 220, 255), size=13)
             text_renderer.flush(frame)
 
-            cv2.imshow(WIN_TITLE, frame)
+            display_frame = fit_frame_to_window(frame, WIN_TITLE, win_size=win_ctrl.get_window_size())
+            if show_hud:
+                hud_lines: list[tuple[str, tuple[int, int, int]]] = [
+                    (f"FPS: {fps:.1f}", (255, 255, 255)),
+                    (f"[b] bones: {int(show_bones)}", (255, 255, 255)),
+                    (f"[c] color: {mode}", (255, 255, 255)),
+                    (f"[d] dvd: {int(dvd_mode)}", (255, 255, 255)),
+                    ("[h] hide hud", (255, 255, 255)),
+                    (f"[l] lbl: {lbl_mode}", (255, 255, 255)),
+                    (f"[m] mirror: {int(mirror)}", (255, 255, 255)),
+                    (f"[p] pred: {int(predict_enabled)}", (255, 255, 255)),
+                    ("[q] quit", (255, 255, 255)),
+                    (f"[r] rec: {int(recording)}", (255, 255, 255)),
+                    (f"[w] mesh: {int(show_mesh)}", (255, 255, 255)),
+                    (f"[z] zoom: {int(follow_zoom)}", (255, 255, 255)),
+                ]
+                if dvd_mode:
+                    speed = int(round(math.hypot(dvd_physics.vx, dvd_physics.vy)))
+                    if len(active_grabs) > 1:
+                        state_txt = f"GRAB:{len(active_grabs)}x PINCH"
+                    elif active_grabs:
+                        state_txt = f"GRAB:{next(iter(active_grabs.values())).upper()}"
+                    else:
+                        state_txt = f"DVD {speed}px/s"
+                    hud_lines.append((state_txt, (0, 220, 255)))
+                    hud_lines.append((f"[-/+] fric: {dvd_physics.friction:.1f}", (0, 220, 255)))
+
+                disp_h = display_frame.shape[0]
+                x_cur, y_cur = 12, 10
+                line_h = 18
+                col_w = 165
+                for text, col in hud_lines:
+                    if y_cur + line_h > disp_h - 8 and y_cur > 10:
+                        y_cur = 10
+                        x_cur += col_w
+                    text_renderer.add(text, (x_cur, y_cur), col, size=13)
+                    y_cur += line_h
+                text_renderer.flush(display_frame)
+
+            cv2.imshow(WIN_TITLE, display_frame)
             key = cv2.waitKey(1) & 0xFF
+            if needs_initial_float:
+                sx, sy = win_ctrl.enter_floating(w, h)
+                dvd_physics.reset_motion(float(sx), float(sy))
+                needs_initial_float = False
             if key in (ord("q"), 27):
                 break
             elif key == ord("b"):
@@ -351,10 +376,15 @@ def main() -> None:
             elif key == ord("d"):
                 dvd_mode = not dvd_mode
                 if dvd_mode:
-                    dvd_needs_float = True
-                else:
-                    dvd_needs_float = False
-                    win_ctrl.exit_floating()
+                    rect = win_ctrl.get_window_rect()
+                    if rect is not None:
+                        rx, ry, rw, rh = rect
+                        win_ctrl.win_w = rw
+                        win_ctrl.win_h = rh
+                        dvd_physics.reset_motion(float(rx), float(ry))
+                    else:
+                        sx, sy = win_ctrl.enter_floating(w, h)
+                        dvd_physics.reset_motion(float(sx), float(sy))
             elif key in (ord("-"), ord("_")):
                 dvd_physics.adjust_friction(-0.2)
             elif key in (ord("+"), ord("=")):
@@ -381,6 +411,8 @@ def main() -> None:
                     print("Stopped recording")
             elif key == ord("m"):
                 mirror = not mirror
+            elif key == ord("h"):
+                show_hud = not show_hud
 
     if record_file is not None:
         record_file.close()

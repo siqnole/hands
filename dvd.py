@@ -200,6 +200,14 @@ class X11WindowController:
             ]
             lib.XRaiseWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
             lib.XFlush.argtypes = [ctypes.c_void_p]
+            lib.XGetGeometry.argtypes = [
+                ctypes.c_void_p, ctypes.c_ulong,
+                ctypes.POINTER(ctypes.c_ulong),
+                ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+                ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+            ]
+            lib.XGetGeometry.restype = ctypes.c_int
 
             dpy = lib.XOpenDisplay(None)
             if dpy:
@@ -294,6 +302,38 @@ class X11WindowController:
                 cv2.moveWindow(self.win_title, x, y)
             except cv2.error:
                 pass
+
+    def get_window_rect(self) -> tuple[int, int, int, int] | None:
+        """Return the actual X11 window (x, y, width, height) assigned by the WM."""
+        wid = self._find_wid()
+        if self._x11 is None or self._dpy is None or wid is None:
+            return None
+        root = ctypes.c_ulong()
+        x = ctypes.c_int()
+        y = ctypes.c_int()
+        w = ctypes.c_uint()
+        h = ctypes.c_uint()
+        bw = ctypes.c_uint()
+        depth = ctypes.c_uint()
+        ok = self._x11.XGetGeometry(
+            self._dpy,
+            wid,
+            ctypes.byref(root),
+            ctypes.byref(x),
+            ctypes.byref(y),
+            ctypes.byref(w),
+            ctypes.byref(h),
+            ctypes.byref(bw),
+            ctypes.byref(depth),
+        )
+        if ok and w.value > 0 and h.value > 0:
+            return int(x.value), int(y.value), int(w.value), int(h.value)
+        return None
+
+    def get_window_size(self) -> tuple[int, int] | None:
+        """Return the actual X11 window (width, height) assigned by the WM."""
+        rect = self.get_window_rect()
+        return (rect[2], rect[3]) if rect is not None else None
 
     def close(self) -> None:
         if self._x11 is not None and self._dpy is not None:

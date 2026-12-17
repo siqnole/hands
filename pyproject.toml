@@ -1,0 +1,14 @@
+[project]
+name = "hands"
+version = "0.1.0"
+description = "Real-time MediaPipe hand tracking, bone wireframe, colorblind palettes, and occlusion prediction"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "numpy>=1.26",
+    "opencv-python>=4.9",
+    "mediapipe>=0.10.14,<0.10.20",
+    "pillow>=10.0",
+]
+
+[project.scripts]
+hands = "live_track:main"
